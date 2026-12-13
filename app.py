@@ -1,22 +1,20 @@
 """Pingstore : place de marché, messagerie et factures, avec publicité (gratuit) et abonnement."""
-import os, secrets, sqlite3, time
+import io, os, secrets, sqlite3, time
 from datetime import date, datetime, timedelta
-from functools import wraps
+from functools import lru_cache, wraps
 from pathlib import Path
 
 from flask import (Flask, abort, flash, g, jsonify, redirect, render_template, request,
-                   send_from_directory, session, url_for)
-from urllib.parse import quote
-
+                   send_file, send_from_directory, session, url_for)
 from jinja2 import DictLoader
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageOps
 from werkzeug.security import check_password_hash, generate_password_hash
 
 # ============ À MODIFIER AVANT DE PUBLIER ============
 NOM_APP = "Pingstore"
 PRIX_MENSUEL = 1000                       # FCFA pour 30 jours
 NUMERO_PAIEMENT = "VOTRE NUMERO ORANGE/MOOV MONEY"
-CONTACT = "VOTRE NUMERO DE TELEPHONE"
+CONTACT = ""
 MOT_DE_PASSE_ADMIN = ""                   # 10 caractères minimum
 FACTURES_GRATUITES = 5                    # par mois
 CENTRE_CARTE = [12.582, -1.297]           # Ziniaré ; Ouagadougou : [12.3714, -1.5197]
@@ -150,6 +148,8 @@ PAGES = {}
 PAGES["base.html"] = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{{NOM}}</title>
 <link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#00B87C">
+<link rel="icon" type="image/png" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png">
+<meta property="og:image" content="{{url_for('icon', _external=True)}}">
 {% if ADSENSE and not premium %}<script async crossorigin="anonymous"
 src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client={{ADSENSE}}"></script>{% endif %}
 <style>
@@ -997,21 +997,42 @@ def admin_compte():
             flash("Compte supprimé.")
     return redirect(url_for("admin"))
 
-ICONE = "data:image/svg+xml," + quote(
-    '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">'
-    '<rect width="512" height="512" fill="#00B87C"/>'
-    '<path fill="#fff" d="M285 96 150 285h90l-25 131 147-196h-93z"/></svg>')
+@lru_cache(maxsize=1)
+def dessiner_icone():
+    """Icône 512x512, dessinée en 4 fois plus grand puis réduite pour des bords lisses."""
+    k = 4
+    img = Image.new("RGBA", (512 * k, 512 * k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    e = lambda *v: [x * k for x in v]
+    vert, blanc, orange = "#00B87C", "#FFFFFF", "#FF6B35"
+    d.rounded_rectangle(e(0, 0, 511.75, 511.75), radius=110 * k, fill=vert)
+    # bulle et sa pointe en bas à gauche
+    d.rounded_rectangle(e(86, 118, 426, 386), radius=96 * k, fill=blanc)
+    d.polygon(e(120, 320, 92, 448, 222, 380), fill=blanc)
+    # éclair
+    d.polygon(e(280, 150, 184, 268, 246, 268, 226, 356, 328, 230, 264, 230), fill=vert)
+    # notification « Ping » avec contour blanc (et liseré vert pour le détacher de la bulle)
+    for rayon, couleur in ((76, vert), (64, blanc), (48, orange)):
+        d.ellipse(e(400 - rayon, 134 - rayon, 400 + rayon, 134 + rayon), fill=couleur)
+    buf = io.BytesIO()
+    img.resize((512, 512), Image.LANCZOS).save(buf, "PNG", optimize=True)
+    return buf.getvalue()
+
+@app.route("/icon.png")
+def icon():
+    buf = io.BytesIO(dessiner_icone())
+    return send_file(buf, mimetype="image/png", max_age=86400)
 
 @app.route("/manifest.json")
 def manifest():
     return jsonify(name="Pingstore", short_name="Pingstore", start_url="/marche", scope="/",
                    display="standalone", background_color="#F8FAFC", theme_color="#00B87C", lang="fr",
-                   icons=[dict(src=ICONE, sizes="512x512", type="image/svg+xml", purpose="any")])
+                   icons=[dict(src="/icon.png", sizes="512x512", type="image/png", purpose="any")])
 
 SERVICE_WORKER = r"""
-const CACHE='pingstore-v1', ACCUEIL=['/marche','/panier','/confidentialite'], MAXIMUM=120;
+const CACHE='pingstore-v2', ACCUEIL=['/marche','/panier','/confidentialite','/icon.png'], MAXIMUM=120;
 // Seules les pages publiques sont gardées sur le téléphone : jamais les messages, factures ou l'admin.
-const PUBLIC=/^\/(marche|panier|confidentialite|conditions|boutique\/\d+|photo\/[\w.-]+)$/;
+const PUBLIC=/^\/(marche|panier|confidentialite|conditions|icon\.png|boutique\/\d+|photo\/[\w.-]+)$/;
 
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(c=>Promise.allSettled(ACCUEIL.map(u=>c.add(u)))).then(()=>self.skipWaiting()));
