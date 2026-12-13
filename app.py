@@ -14,7 +14,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 NOM_APP = "Pingstore"
 PRIX_MENSUEL = 1000                       # FCFA pour 30 jours
 NUMERO_PAIEMENT = "VOTRE NUMERO ORANGE/MOOV MONEY"
-CONTACT = ""
+CONTACT = "VOTRE NUMERO DE TELEPHONE"
 MOT_DE_PASSE_ADMIN = ""                   # 10 caractères minimum
 FACTURES_GRATUITES = 5                    # par mois
 CENTRE_CARTE = [12.582, -1.297]           # Ziniaré ; Ouagadougou : [12.3714, -1.5197]
